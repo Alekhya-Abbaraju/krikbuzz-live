@@ -11,6 +11,10 @@ import java.util.List;
 public interface BallRepository extends JpaRepository<Ball, Long> {
 
     List<Ball> findByInningsIdOrderBySequenceNumberAsc(Long inningsId);
+    List<Ball> findByInningsIdAndOverNumberOrderBySequenceNumberAsc(
+            Long inningsId,
+            Integer overNumber
+    );
 
     long countByInningsId(Long inningsId);
 
