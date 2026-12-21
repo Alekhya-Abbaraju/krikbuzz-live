@@ -1,8 +1,8 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import {
-  Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, ChevronDown,
-  CircleDot, Clock3, Flame, LayoutDashboard, LogIn, LogOut, Menu,
-  MessageCircle, Radio, Shield, Sparkles, Target, Trophy, Wifi, X,
+  Activity, ArrowRight, ArrowUpRight, CircleDot, Clock3, LogIn, LogOut, Menu,
+  MessageCircle, Radio, Sparkles, Target, Trophy, Wifi, X,
 } from 'lucide-react'
 import {
   authenticate, getBalls, getHealth, getInnings, getMatches, getScoreboard,
@@ -120,7 +120,7 @@ function App() {
       setUser(nextUser)
       setAuthOpen(false)
       setPassword('')
-    } catch (error) {
+    } catch {
       setAuthError('Unable to authenticate. Check your details and ensure the backend is running.')
     } finally {
       setAuthBusy(false)
@@ -140,7 +140,7 @@ function App() {
     try {
       await submitPrediction(selectedInnings.id, Number(prediction))
       setPredictionMessage('Prediction submitted! It will lock when the over begins.')
-    } catch (error) {
+    } catch {
       setPredictionMessage('Could not submit. Sign in as a FAN and check whether this over has already started.')
     }
   }
