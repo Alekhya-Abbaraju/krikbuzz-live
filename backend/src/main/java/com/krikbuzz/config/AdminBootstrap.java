@@ -1,3 +1,4 @@
+
 package com.krikbuzz.config;
 
 import com.krikbuzz.entity.AppUser;
@@ -9,11 +10,13 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 @Component
 public class AdminBootstrap implements CommandLineRunner {
 
-    private static final Logger log = LoggerFactory.getLogger(AdminBootstrap.class);
+    private static final Logger log =
+            LoggerFactory.getLogger(AdminBootstrap.class);
 
     private final AppUserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -31,29 +34,38 @@ public class AdminBootstrap implements CommandLineRunner {
         this.adminEmail = adminEmail;
         this.adminPassword = adminPassword;
     }
-
     @Override
+    @Transactional
     public void run(String... args) {
         if (adminEmail == null || adminEmail.isBlank()
                 || adminPassword == null || adminPassword.isBlank()) {
-            log.warn("No bootstrap admin configured. Set ADMIN_EMAIL and ADMIN_PASSWORD to provision an admin.");
+            log.warn("No bootstrap admin configured.");
             return;
+        }
+
+        if (adminPassword.length() < 12 || adminPassword.length() > 72) {
+            throw new IllegalStateException(
+                    "ADMIN_PASSWORD must contain between 12 and 72 characters."
+            );
         }
 
         String email = adminEmail.trim().toLowerCase();
-        if (userRepository.existsByEmailIgnoreCase(email)) {
-            log.info("Bootstrap admin account already exists.");
-            return;
-        }
-        if (adminPassword.length() < 12) {
-            throw new IllegalStateException("ADMIN_PASSWORD must contain at least 12 characters.");
-        }
 
-        AppUser admin = new AppUser();
-        admin.setEmail(email);
+        AppUser admin = userRepository.findByEmailIgnoreCase(email)
+                .orElseGet(() -> {
+                    AppUser newAdmin = new AppUser();
+                    newAdmin.setEmail(email);
+                    newAdmin.setRole(UserRole.ADMIN);
+                    return newAdmin;
+                });
+        if (admin.getRole() != UserRole.ADMIN) {
+            throw new IllegalStateException(
+                    "Configured ADMIN_EMAIL belongs to a non-admin account."
+            );
+        }
         admin.setPassword(passwordEncoder.encode(adminPassword));
-        admin.setRole(UserRole.ADMIN);
         userRepository.save(admin);
-        log.info("Bootstrap admin account created for configured ADMIN_EMAIL.");
+
+        log.info("Bootstrap admin credentials synchronized for configured ADMIN_EMAIL.");
     }
 }
