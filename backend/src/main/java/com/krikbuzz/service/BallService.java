@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import com.krikbuzz.entity.Prediction;
+import com.krikbuzz.repository.PredictionRepository;
 
 import java.util.List;
 
@@ -21,15 +23,18 @@ public class BallService {
     private final BallRepository ballRepository;
     private final InningsRepository inningsRepository;
     private final MatchWebSocketHandler matchWebSocketHandler;
+    private final PredictionRepository predictionRepository;
 
     public BallService(
             BallRepository ballRepository,
             InningsRepository inningsRepository,
-            MatchWebSocketHandler matchWebSocketHandler
+            MatchWebSocketHandler matchWebSocketHandler,
+            PredictionRepository predictionRepository
     ) {
         this.ballRepository = ballRepository;
         this.inningsRepository = inningsRepository;
         this.matchWebSocketHandler = matchWebSocketHandler;
+        this.predictionRepository=predictionRepository;
     }
 
     private BallResponse convertToResponse(Ball ball) {
@@ -50,6 +55,55 @@ public class BallService {
                 ball.getLegalDelivery(),
                 ball.getCommentary()
         );
+    }
+    private void lockPredictions(Long inningsId, Integer overNumber) {
+
+        List<Prediction> predictions =
+                predictionRepository.findByInningsIdAndOverNumber(
+                        inningsId,
+                        overNumber
+                );
+
+        for (Prediction prediction : predictions) {
+            prediction.setLocked(true);
+        }
+
+        predictionRepository.saveAll(predictions);
+    }
+
+    private void scorePredictions(
+            Long inningsId,
+            Integer overNumber,
+            int actualRuns
+    ) {
+
+        List<Prediction> predictions =
+                predictionRepository.findByInningsIdAndOverNumber(
+                        inningsId,
+                        overNumber
+                );
+
+        for (Prediction prediction : predictions) {
+
+            int difference = Math.abs(
+                    prediction.getPredictedRuns() - actualRuns
+            );
+
+            int points;
+
+            if (difference == 0) {
+                points = 10;
+            } else if (difference == 1) {
+                points = 3;
+            } else {
+                points = 0;
+            }
+
+            prediction.setLocked(true);
+            prediction.setActualRuns(actualRuns);
+            prediction.setPoints(points);
+        }
+        predictionRepository.saveAll(predictions);
     }
 
     @Transactional
@@ -155,8 +209,32 @@ public class BallService {
         }
 
         inningsRepository.save(innings);
+        List<Ball> currentOverBalls =
+                ballRepository.findByInningsIdAndOverNumberOrderBySequenceNumberAsc(
+                        inningsId,
+                        savedBall.getOverNumber()
+                );
 
-        // Build updated scoreboard values.
+        if (currentOverBalls.size() == 1) {
+            lockPredictions(inningsId, savedBall.getOverNumber());
+        }
+        boolean overComplete =
+                legalDelivery && innings.getLegalBalls() % 6 == 0;
+
+        boolean inningsComplete = innings.getWickets() >= 10;
+
+        if (overComplete || inningsComplete) {
+
+            int actualRuns = currentOverBalls.stream()
+                    .mapToInt(b -> b.getRuns() + b.getExtraRuns())
+                    .sum();
+
+            scorePredictions(
+                    inningsId,
+                    savedBall.getOverNumber(),
+                    actualRuns
+            );
+        }
         int totalRuns = innings.getTotalRuns();
         int totalWickets = innings.getWickets();
         int legalBalls = innings.getLegalBalls();
@@ -167,7 +245,6 @@ public class BallService {
                 ? 0.0
                 : (totalRuns * 6.0) / legalBalls;
 
-        // Create the live event.
         LiveBallEvent liveEvent = new LiveBallEvent(
                 "BALL_UPDATE",
                 innings.getMatch().getId(),
@@ -191,8 +268,6 @@ public class BallService {
         );
 
         Long matchId = innings.getMatch().getId();
-
-        // Broadcast only after the database transaction commits.
         TransactionSynchronizationManager.registerSynchronization(
                 new TransactionSynchronization() {
                     @Override
