@@ -17,7 +17,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-
+import com.krikbuzz.dto.LeaderboardResponse;
+import java.util.ArrayList;
 @Service
 public class PredictionService {
 
@@ -111,6 +112,34 @@ public class PredictionService {
         Prediction saved = predictionRepository.save(prediction);
 
         return convertToResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public List<LeaderboardResponse> getLeaderboard(Long matchId) {
+
+        List<Object[]> results =
+                predictionRepository.findLeaderboardByMatchId(matchId);
+
+        List<LeaderboardResponse> leaderboard = new ArrayList<>();
+
+        int rank = 1;
+
+        for (Object[] row : results) {
+            Long fanId = ((Number) row[0]).longValue();
+            String fanEmail = (String) row[1];
+            Long totalPoints = ((Number) row[2]).longValue();
+
+            leaderboard.add(
+                    new LeaderboardResponse(
+                            rank++,
+                            fanId,
+                            fanEmail,
+                            totalPoints
+                    )
+            );
+        }
+
+        return leaderboard;
     }
 
     private PredictionResponse convertToResponse(

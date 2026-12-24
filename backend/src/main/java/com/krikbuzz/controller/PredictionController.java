@@ -12,7 +12,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
-
+import com.krikbuzz.dto.LeaderboardResponse;
+import java.util.List;
 @RestController
 @RequestMapping("/api/predictions")
 public class PredictionController {
@@ -40,4 +41,14 @@ public class PredictionController {
                 .status(HttpStatus.CREATED)
                 .body(response);
     }
+
+    @GetMapping("/leaderboard/matches/{matchId}")
+    public ResponseEntity<List<LeaderboardResponse>> getLeaderboard(
+            @PathVariable Long matchId
+    ) {
+        return ResponseEntity.ok(
+                predictionService.getLeaderboard(matchId)
+        );
+    }
+
 }

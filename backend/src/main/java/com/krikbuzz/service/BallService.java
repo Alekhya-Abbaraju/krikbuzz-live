@@ -82,44 +82,41 @@ public class BallService {
                         inningsId,
                         overNumber
                 );
-
         for (Prediction prediction : predictions) {
-
             int difference = Math.abs(
                     prediction.getPredictedRuns() - actualRuns
             );
-
             int points;
-
             if (difference == 0) {
                 points = 10;
             } else if (difference == 1) {
+                points = 7;
+            } else if (difference == 2) {
+                points = 5;
+            } else if (difference == 3) {
                 points = 3;
+            } else if (difference == 4) {
+                points = 1;
             } else {
                 points = 0;
             }
-
             prediction.setLocked(true);
             prediction.setActualRuns(actualRuns);
             prediction.setPoints(points);
         }
         predictionRepository.saveAll(predictions);
     }
-
     @Transactional
     public BallResponse recordBall(Long inningsId, Ball ball) {
-
         Innings innings = inningsRepository.findById(inningsId)
                 .orElseThrow(() ->
                         new RuntimeException("Innings not found: " + inningsId)
                 );
-
         if (innings.getWickets() >= 10) {
             throw new IllegalArgumentException(
                     "All wickets have fallen. Innings is complete."
             );
         }
-
         if (ball.getRuns() == null ||
                 ball.getRuns() < 0 ||
                 ball.getRuns() > 6) {
@@ -133,19 +130,15 @@ public class BallService {
                     "Extra runs cannot be negative"
             );
         }
-
         if (ball.getBatter() == null || ball.getBatter().isBlank() ||
                 ball.getBowler() == null || ball.getBowler().isBlank()) {
             throw new IllegalArgumentException(
                     "Batter and bowler are required"
             );
         }
-
         String extraType = ball.getExtraType();
-
         if (extraType != null) {
             extraType = extraType.toUpperCase();
-
             if (!List.of("WIDE", "NO_BALL", "BYE", "LEG_BYE")
                     .contains(extraType)) {
                 throw new IllegalArgumentException(
@@ -191,19 +184,15 @@ public class BallService {
         if (ball.getWicket() == null) {
             ball.setWicket(false);
         }
-
         Ball savedBall = ballRepository.save(ball);
 
         int totalRunsThisBall = ball.getRuns() + ball.getExtraRuns();
-
         innings.setTotalRuns(
                 innings.getTotalRuns() + totalRunsThisBall
         );
-
         if (Boolean.TRUE.equals(ball.getWicket())) {
             innings.setWickets(innings.getWickets() + 1);
         }
-
         if (legalDelivery) {
             innings.setLegalBalls(innings.getLegalBalls() + 1);
         }
@@ -266,7 +255,6 @@ public class BallService {
                 overs,
                 Math.round(runRate * 100.0) / 100.0
         );
-
         Long matchId = innings.getMatch().getId();
         TransactionSynchronizationManager.registerSynchronization(
                 new TransactionSynchronization() {
@@ -276,10 +264,8 @@ public class BallService {
                     }
                 }
         );
-
         return convertToResponse(savedBall);
     }
-
     @Transactional(readOnly = true)
     public List<BallResponse> getBallsByInnings(Long inningsId) {
 
@@ -295,7 +281,6 @@ public class BallService {
                 .map(this::convertToResponse)
                 .toList();
     }
-
     @Transactional(readOnly = true)
     public BallResponse getBallById(Long id) {
 

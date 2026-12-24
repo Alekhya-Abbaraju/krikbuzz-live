@@ -107,4 +107,46 @@ export async function submitPrediction(inningsId: number, predictedRuns: number)
   return response.data
 }
 
+
+export interface LeaderboardEntry {
+  rank: number
+  fanId: number
+  fanEmail: string
+  totalPoints: number
+}
+
+export async function getPredictionLeaderboard(matchId: number) {
+  const response = await api.get<LeaderboardEntry[]>(
+    `/api/predictions/leaderboard/matches/${matchId}`
+  )
+
+  return response.data
+}
+
+
+export type RecordBallRequest = {
+  batter: string
+  bowler: string
+  runs: number
+  extraRuns: number
+  extraType: 'WIDE' | 'NO_BALL' | 'BYE' | 'LEG_BYE' | null
+  wicket: boolean
+  wicketType: string | null
+  dismissedBatter: string | null
+  legalDelivery: boolean
+  commentary: string | null
+}
+
+export async function recordBall(
+  inningsId: number,
+  ball: RecordBallRequest,
+) {
+  const response = await api.post<Ball>(
+    `/api/balls/innings/${inningsId}`,
+    ball,
+  )
+  return response.data
+}
+
+
 export default api
