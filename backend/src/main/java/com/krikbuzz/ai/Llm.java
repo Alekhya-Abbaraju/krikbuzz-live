@@ -26,6 +26,8 @@ public class Llm {
         this.model = model;
     }
 
+    public boolean enabled() { return !key.isBlank(); }
+
     public Optional<String> ask(String instruction, String data) {
         if (key.isBlank()) {
             System.out.println("GEMINI: no key");
