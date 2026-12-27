@@ -16,6 +16,21 @@ A built-in simulator keeps a demo match running forever.
 - **Innings summary:** a short recap with three highlights
 - **Roles:** FAN and ADMIN, enforced on the server
 
+
+## Feature status
+
+| Feature | Status | Notes |
+|---|---|---|
+| JWT signup/login and FAN/ADMIN authorization | Implemented | Public signup creates FAN accounts; ADMIN is bootstrapped from environment settings. |
+| Live demo match simulator and persistent ball feed | Implemented | Ball events and score snapshots are stored in PostgreSQL. |
+| Live updates and reconnect replay | Implemented | WebSocket delivery with sequence-based replay. |
+| Over predictions and leaderboard | Implemented | Predictions close when the over starts; points are calculated when the over completes. |
+| Fan chat, rate limiting and moderation | Implemented | Five messages per ten seconds per user; moderation is applied before storage. |
+| Ask the match | Implemented | Answers are grounded in stored match data; unsupported questions are refused. |
+| Innings summary | Implemented | Java computes score/highlights; Gemini writes summary prose when available, with a factual fallback. |
+| AI ball commentary | Implemented with fallback | Commentary is queued asynchronously; template commentary remains available if Gemini is unavailable. |
+| Redis multi-instance coordination | Implemented; validation pending | Redis coordination code exists; multi-instance load testing has not been completed. |
+
 ## Tech stack
 
 | Layer | Technology |
