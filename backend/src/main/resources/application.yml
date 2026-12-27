@@ -1,5 +1,7 @@
 server:
   port: ${PORT:8080}
+  error:
+    include-message: always
 
 spring:
   application:
@@ -12,13 +14,9 @@ spring:
     hibernate:
       ddl-auto: update
     open-in-view: false
-    properties:
-      hibernate:
-        format_sql: true
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
+  sql:
+    init:
+      mode: always
 
 security:
   jwt:
@@ -33,3 +31,7 @@ app:
 logging:
   level:
     com.krikbuzz: INFO
+
+llm:
+  key: ${GEMINI_API_KEY:}
+  model: ${GEMINI_MODEL:gemini-3.5-flash-lite}

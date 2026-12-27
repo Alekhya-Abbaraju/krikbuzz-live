@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { FormEvent } from "react";
 import {
   Activity,
@@ -7,24 +7,20 @@ import {
   LogIn,
   LogOut,
   Menu,
-  MessageCircle,
   Radio,
   Sparkles,
   X,
 } from "lucide-react";
 import ScoringPanel from "./components/admin/ScoringPanel";
 import Scoreboard from "./components/match/Scoreboard";
-import InfoCard from "./components/common/InfoCard";
+import AskPanel from "./components/ask/AskPanel";
+import { useLiveMatch } from "./hooks/useLiveMatch";
 import BallFeed from "./components/live/BallFeed";
 import PredictionPanel from "./components/predictions/PredictionPanel";
 import FanZoneChat from "./components/Chat/FanZoneChat";
 import {
   authenticate,
-  getBalls,
-  getHealth,
-  getInnings,
-  getMatches,
-  getScoreboard,
+  errorText,
   type Ball,
   type Innings,
   type Match,
@@ -33,23 +29,61 @@ import {
 import PredictionLeaderboard from "./components/predictions/PredictionLeaderboard";
 
 type HealthState = "checking" | "online" | "offline";
-type User = { email: string; role: "ADMIN" | "FAN" };
-
-const formatDate = (value: string) =>
-  new Date(value).toLocaleString([], {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+type User = { email: string; role: "ADMIN" | "FAN"; name?: string };
 
 function App() {
-  const [health, setHealth] = useState<HealthState>("checking");
-  const [matches, setMatches] = useState<Match[]>([]);
-  const [selectedMatch, setSelectedMatch] = useState<Match | null>(null);
-  const [selectedInnings, setSelectedInnings] = useState<Innings | null>(null);
-  const [scoreboard, setScoreboard] = useState<ScoreboardData | null>(null);
-  const [balls, setBalls] = useState<Ball[]>([]);
+  const live = useLiveMatch();
+  const health: HealthState = live.online ? "online" : live.match ? "offline" : "checking";
+  const latest = live.balls[live.balls.length - 1];
+
+  const selectedMatch: Match | null = live.match
+    ? {
+        id: 1,
+        team1: live.match.team1,
+        team2: live.match.team2,
+        venue: "Hyderabad",
+        matchType: "T20",
+        status: live.match.status,
+        startTime: "",
+      }
+    : null;
+  const matches = selectedMatch ? [selectedMatch] : [];
+
+  const scoreboard: ScoreboardData | null = latest
+    ? {
+        inningsId: latest.innings,
+        matchId: 1,
+        inningsNumber: latest.innings,
+        battingTeam: latest.score.battingTeam,
+        totalRuns: latest.score.runs,
+        wickets: latest.score.wickets,
+        legalBalls: Number(latest.score.overs.split(".")[0]) * 6 + Number(latest.score.overs.split(".")[1]),
+        overs: latest.score.overs,
+        runRate: latest.score.runRate,
+      }
+    : null;
+  const selectedInnings: Innings | null = scoreboard
+    ? { ...scoreboard, id: scoreboard.inningsId }
+    : null;
+
+  const balls: Ball[] = live.balls.map((b) => ({
+    id: b.seq,
+    inningsId: b.innings,
+    sequenceNumber: b.seq,
+    overNumber: b.over - 1,
+    ballInOver: b.ball,
+    batter: b.batter,
+    bowler: b.bowler,
+    runs: b.runs,
+    extraRuns: b.extraRuns,
+    extraType: b.extraType,
+    wicket: b.wicket,
+    wicketType: null,
+    dismissedBatter: null,
+    legalDelivery: b.extraType !== "WIDE" && b.extraType !== "NO_BALL",
+    commentary: b.commentary,
+  }));
+
   const [user, setUser] = useState<User | null>(() => {
     const saved = localStorage.getItem("krikbuzz_user");
     return saved ? (JSON.parse(saved) as User) : null;
@@ -58,126 +92,28 @@ function App() {
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const selectedInningsIdRef = useRef<number | null>(null);
-  useEffect(() => {
-    selectedInningsIdRef.current = selectedInnings?.id ?? null;
-  }, [selectedInnings]);
-  const loadMatches = useCallback(async () => {
-    try {
-      const data = await getMatches();
-      setMatches(data);
-      setHealth("online");
-      setSelectedMatch((current) =>
-        current
-          ? (data.find((match) => match.id === current.id) ?? data[0] ?? null)
-          : (data[0] ?? null),
-      );
-    } catch {
-      setHealth("offline");
-    }
-  }, []);
-
-  const loadMatchData = useCallback(async (match: Match) => {
-    try {
-      const inningsData = await getInnings(match.id);
-      const currentInnings = inningsData.length
-        ? inningsData[inningsData.length - 1]
-        : null;
-      setSelectedInnings(currentInnings);
-      if (currentInnings) {
-        const [score, feed] = await Promise.all([
-          getScoreboard(currentInnings.id),
-          getBalls(currentInnings.id),
-        ]);
-        setScoreboard(score);
-        setBalls(feed);
-      } else {
-        setScoreboard(null);
-        setBalls([]);
-      }
-    } catch {
-      setSelectedInnings(null);
-      setScoreboard(null);
-      setBalls([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    getHealth()
-      .then(() => setHealth("online"))
-      .catch(() => setHealth("offline"));
-    void loadMatches();
-  }, [loadMatches]);
-
-  useEffect(() => {
-    if (selectedMatch) void loadMatchData(selectedMatch);
-  }, [selectedMatch, loadMatchData]);
-
-  useEffect(() => {
-    if (!selectedMatch) return;
-
-    const match = selectedMatch;
-    const base = import.meta.env.VITE_WS_BASE_URL || "ws://localhost:8080";
-
-    const socket = new WebSocket(`${base}/ws?matchId=${match.id}&since=0`);
-
-    socket.onopen = () => {
-      console.log("Krikbuzz WebSocket connected");
-    };
-
-    socket.onmessage = (event) => {
-      try {
-        const payload = JSON.parse(event.data) as Record<string, unknown>;
-
-        if (payload.type === "BALL_UPDATE" || payload.type === "BALL_REPLAY") {
-          const eventInningsId = Number(payload.inningsId);
-
-          if (eventInningsId === selectedInningsIdRef.current) {
-            void getScoreboard(eventInningsId)
-              .then(setScoreboard)
-              .catch(console.error);
-            void getBalls(eventInningsId).then(setBalls).catch(console.error);
-          }
-        }
-      } catch {
-        console.error("Invalid WebSocket message");
-      }
-    };
-
-    socket.onerror = (error) => {
-      console.error("Krikbuzz WebSocket error:", error);
-    };
-
-    socket.onclose = (event) => {
-      console.log("Krikbuzz WebSocket closed:", event.code, event.reason);
-    };
-
-    return () => socket.close();
-  }, [selectedMatch?.id]);
-
   const isLive =
-    selectedMatch?.status?.toUpperCase() === "LIVE" ||
-    selectedMatch?.status?.toUpperCase() === "IN_PROGRESS";
+    selectedMatch?.status?.toUpperCase() === "LIVE";
 
   async function handleAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setAuthBusy(true);
     setAuthError("");
     try {
-      const result = await authenticate(authMode, email.trim(), password);
+      const result = await authenticate(authMode, email.trim(), password, name.trim());
       localStorage.setItem("krikbuzz_token", result.accessToken);
-      const nextUser = { email: result.email, role: result.role };
+      const nextUser = { email: result.email, role: result.role, name: result.name };
       localStorage.setItem("krikbuzz_user", JSON.stringify(nextUser));
       setUser(nextUser);
       setAuthOpen(false);
       setPassword("");
-    } catch {
+    } catch (error) {
       setAuthError(
-        "Unable to authenticate. Check your details and ensure the backend is running.",
+        errorText(error, "Unable to authenticate. Check your details and ensure the backend is running."),
       );
     } finally {
       setAuthBusy(false);
@@ -188,12 +124,6 @@ function App() {
     localStorage.removeItem("krikbuzz_token");
     localStorage.removeItem("krikbuzz_user");
     setUser(null);
-  }
-  async function refresh() {
-    setRefreshing(true);
-    if (selectedMatch) await loadMatchData(selectedMatch);
-    await loadMatches();
-    setRefreshing(false);
   }
 
   return (
@@ -307,13 +237,6 @@ function App() {
               with the match.
             </p>
           </div>
-          <button
-            onClick={() => void refresh()}
-            className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-xs font-bold text-slate-300 transition hover:bg-white/[0.08] md:self-auto"
-          >
-            <Activity size={15} className={refreshing ? "animate-spin" : ""} />{" "}
-            Refresh match data
-          </button>
         </section>
 
         <section
@@ -353,8 +276,7 @@ function App() {
                 {matches.slice(0, 5).map((match) => (
                   <button
                     key={match.id}
-                    onClick={() => setSelectedMatch(match)}
-                    className={`w-full rounded-xl border p-3 text-left transition ${selectedMatch?.id === match.id ? "border-lime-300/30 bg-lime-300/[0.07]" : "border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.05]"}`}
+                    className={`w-full rounded-xl border p-3 text-left transition border-lime-300/30 bg-lime-300/[0.07]`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-xs font-bold text-slate-200">
@@ -366,7 +288,7 @@ function App() {
                       </span>
                     </div>
                     <p className="mt-1 text-[10px] text-slate-500">
-                      {formatDate(match.startTime)} · {match.matchType}
+                      {match.matchType} · {match.venue}
                     </p>
                   </button>
                 ))}
@@ -401,20 +323,14 @@ function App() {
           </aside>
         </section>
         {user?.role === "ADMIN" && (
-          <ScoringPanel
-            match={selectedMatch}
-            innings={selectedInnings}
-            onRecorded={() =>
-              selectedMatch ? loadMatchData(selectedMatch) : Promise.resolve()
-            }
-          />
+          <ScoringPanel />
         )}
 
         <section className="mt-6 grid gap-5 lg:grid-cols-[1.25fr_0.75fr]">
           <BallFeed balls={balls} />
 
           <PredictionPanel
-            innings={selectedInnings}
+            openOver={live.match?.openOver ?? null}
             userRole={user?.role ?? null}
             onSignIn={() => {
               setAuthMode("login");
@@ -423,31 +339,18 @@ function App() {
           />
         </section>
 
-        <section id="fan-zone" className="mt-6 grid gap-4 md:grid-cols-3">
-          <div className="md:col-span-1">
-            <PredictionLeaderboard matchId={1} />
-          </div>
-          <InfoCard
-            icon={<MessageCircle size={17} />}
-            title="Fan zone chat"
-            description="A shared match conversation with moderation is coming next."
-            tag="Backend in progress"
-          />
-          <InfoCard
-            icon={<Sparkles size={17} />}
-            title="Ask the match"
-            description="Get context-aware answers from the live match data."
-            tag="AI feature planned"
-          />
+        <section id="fan-zone" className="mt-6 grid gap-4 md:grid-cols-2">
+          <PredictionLeaderboard matchId={1} />
+          <AskPanel signedIn={Boolean(user)} />
         </section>
         <section className="mt-6">
-  <FanZoneChat
-    matchId={selectedMatch?.id ?? null}
-    token={localStorage.getItem('krikbuzz_token')}
-    role={user?.role ?? null}
-  />
-</section>
-
+          <FanZoneChat
+            messages={live.chat}
+            connected={live.online}
+            role={user?.role ?? null}
+            ownName={user?.name ?? ""}
+          />
+        </section>
 
         <footer className="mt-12 flex flex-col justify-between gap-3 border-t border-white/[0.07] pt-6 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-600 sm:flex-row">
           <span>Krikbuzz Live · Every ball tells a story</span>
@@ -485,6 +388,22 @@ function App() {
               onSubmit={(event) => void handleAuth(event)}
               className="space-y-4"
             >
+              {authMode === "register" && (
+                <div>
+                  <label htmlFor="name" className="mb-2 block text-xs font-bold text-slate-400">
+                    Name
+                  </label>
+                  <input
+                    id="name"
+                    required
+                    maxLength={60}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm outline-none focus:border-lime-300/50"
+                    placeholder="Shown on the leaderboard and chat"
+                  />
+                </div>
+              )}
               <div>
                 <label
                   htmlFor="email"

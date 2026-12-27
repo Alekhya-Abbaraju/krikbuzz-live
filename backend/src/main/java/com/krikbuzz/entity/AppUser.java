@@ -37,4 +37,10 @@ public class AppUser {
     public UserRole getRole() { return role; }
     public void setRole(UserRole role) { this.role = role; }
     public LocalDateTime getCreatedAt() { return createdAt; }
+
+    @Column(length = 60)
+    private String name;
+
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
 }

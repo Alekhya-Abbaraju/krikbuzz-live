@@ -1,38 +1,31 @@
 
 import { useState } from 'react'
 import { ArrowUpRight, Target } from 'lucide-react'
-import { submitPrediction } from '../../services/api'
-import type { Innings } from '../../services/api'
+import { errorText, submitPrediction, type OpenOver } from '../../services/api'
 
 type PredictionPanelProps = {
-  innings: Innings | null
+  openOver: OpenOver | null
   userRole: 'ADMIN' | 'FAN' | null
   onSignIn: () => void
 }
 
 export default function PredictionPanel({
-  innings,
+  openOver,
   userRole,
   onSignIn,
 }: PredictionPanelProps) {
-  const [prediction, setPrediction] = useState('12')
   const [predictionMessage, setPredictionMessage] = useState('')
 
-  async function handlePrediction(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!innings) return
+  async function handlePrediction(bucket: string) {
+    if (!openOver) return
 
     setPredictionMessage('')
 
     try {
-      await submitPrediction(innings.id, Number(prediction))
-      setPredictionMessage(
-        'Prediction submitted! It will lock when the over begins.',
-      )
-    } catch {
-      setPredictionMessage(
-        'Could not submit. Sign in as a FAN and check whether this over has already started.',
-      )
+      await submitPrediction(openOver, bucket)
+      setPredictionMessage(`Locked in ${bucket} runs for over ${openOver.over}.`)
+    } catch (error) {
+      setPredictionMessage(errorText(error, 'Could not submit your prediction.'))
     }
   }
 
@@ -51,37 +44,26 @@ export default function PredictionPanel({
       <h2 className="mt-3 text-xl font-extrabold">Call the next over.</h2>
 
       <p className="mt-2 text-xs leading-5 text-slate-500">
-        One prediction per fan, per over. Predictions lock on the first delivery.
+        One prediction per fan, per over. Predictions lock on the first delivery. 10 points for the right range, 3 for a neighbouring one.
       </p>
 
-      <form onSubmit={(event) => void handlePrediction(event)} className="mt-6">
-        <label
-          htmlFor="predictedRuns"
-          className="mb-2 block text-[11px] font-bold text-slate-400"
-        >
-          Predicted total runs
-        </label>
+      <p className="mb-2 mt-6 text-[11px] font-bold text-slate-400">
+        {openOver ? `Runs in over ${openOver.over} (innings ${openOver.innings})` : 'Predicted runs'}
+      </p>
 
-        <div className="flex gap-2">
-          <input
-            id="predictedRuns"
-            type="number"
-            min="0"
-            max="100"
-            value={prediction}
-            onChange={(event) => setPrediction(event.target.value)}
-            className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-lg font-black text-white outline-none transition focus:border-lime-300/50"
-          />
-
+      <div className="grid grid-cols-3 gap-2">
+        {['0-5', '6-10', '11+'].map((bucket) => (
           <button
-            type="submit"
-            disabled={!innings || !userRole || userRole !== 'FAN'}
-            className="rounded-xl bg-lime-300 px-4 py-3 text-xs font-black text-slate-950 transition hover:bg-lime-200 disabled:cursor-not-allowed disabled:opacity-40"
+            key={bucket}
+            type="button"
+            onClick={() => void handlePrediction(bucket)}
+            disabled={!openOver || userRole !== 'FAN'}
+            className="rounded-xl bg-lime-300 px-4 py-3 text-sm font-black text-slate-950 transition hover:bg-lime-200 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            Predict
+            {bucket}
           </button>
-        </div>
-      </form>
+        ))}
+      </div>
 
       {!userRole && (
         <button
@@ -105,11 +87,6 @@ export default function PredictionPanel({
         </p>
       )}
 
-      {!innings && (
-        <p className="mt-3 text-[11px] text-slate-500">
-          Select a match with an innings to enable predictions.
-        </p>
-      )}
     </div>
   )
 }

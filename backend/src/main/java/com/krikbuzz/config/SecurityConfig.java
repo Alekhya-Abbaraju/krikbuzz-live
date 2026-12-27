@@ -46,35 +46,12 @@ public class SecurityConfig {
                         )
                 )
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(
-                                "/api/auth/**",
-                                "/api/health",
-                                "/error",
-                                "/swagger-ui/**",
-                                "/v3/api-docs/**",
-                                "/ws",
-                                "/ws/chat"
-                        ).permitAll()
+                        .requestMatchers("/api/auth/**", "/error").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-
-                        .requestMatchers(HttpMethod.POST,
-                                "/api/matches/**", "/api/innings/**", "/api/balls/**")
-                        .hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.PUT,
-                                "/api/matches/**", "/api/innings/**", "/api/balls/**")
-                        .hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.PATCH,
-                                "/api/matches/**", "/api/innings/**", "/api/balls/**")
-                        .hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.DELETE,
-                                "/api/matches/**", "/api/innings/**", "/api/balls/**")
-                        .hasRole("ADMIN")
-
-                        .requestMatchers(HttpMethod.GET,
-                                "/api/matches/**", "/api/innings/**",
-                                "/api/balls/**", "/api/scoreboard/**")
-                        .permitAll()
-                        .anyRequest().authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/matches/*/simulate").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/**").permitAll()
+                        .requestMatchers("/api/**").authenticated()
+                        .anyRequest().permitAll() // web client files and /ws
                 )
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
@@ -95,15 +72,12 @@ public class SecurityConfig {
     @Bean
     CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of(
-                "http://localhost:5173",
-                "http://127.0.0.1:5173"
-        ));
+        config.setAllowedOriginPatterns(List.of("*")); // bearer tokens only, no cookies
         config.setAllowedMethods(List.of(
                 "GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"
         ));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
-        config.setAllowCredentials(true);
+        
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);

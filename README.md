@@ -1,73 +1,26 @@
 # Krikbuzz Live
+A live cricket match centre: ball-by-ball feed, predictions, leaderboard, fan chat and "Ask the match".
 
-A full-stack live cricket match centre built for the Round 2 project.
+Stack: React + Vite + Tailwind, Java 21 + Spring Boot, PostgreSQL, native WebSockets, Gemini.
 
-## Stack
-- Frontend: React, TypeScript, Vite, Tailwind CSS 4
-- Backend: Java 21, Spring Boot, Spring Web, Spring Security, Spring Data JPA
-- Database: PostgreSQL
-- Realtime: Spring WebSocket
-- AI: Gemini API (to be integrated)
-- Cache/pub-sub: Redis (to be integrated)
+## Run locally
+Set `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (`openssl rand -base64 32`) and optionally
+`GEMINI_API_KEY`, `GEMINI_MODEL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (12+ characters).
 
-## Project structure
-- `frontend/` — responsive web client
-- `backend/` — Spring Boot API and WebSocket server
+    cd backend && mvn spring-boot:run
+    cd frontend && npm install && npm run dev
 
-## Prerequisites
-- Java 21
-- Node.js 20+
-- npm
-- Maven (or use the Maven wrapper after generating it)
+Tests: `cd backend && mvn test`
 
-## Run the backend
-The backend uses Maven. If Maven is installed:
+## Deploy
+The `Dockerfile` builds one image that serves the web client, API and WebSocket from the same origin.
+Use any Docker host that stays awake, with PostgreSQL. `DB_URL` must start with `jdbc:postgresql://`.
 
-```bash
-cd backend
-mvn spring-boot:run
-```
+## Choices and limits
+- A neighbouring bucket earns 3 points.
+- Single instance: rate limits and WebSocket clients are held in memory.
+- Without a Gemini key, commentary uses templates, moderation uses a word list and Ask uses keywords.
 
-The health endpoint is:
-`http://localhost:8080/api/health`
-
-Expected response:
-
-```json
-{"status":"ok"}
-```
-
-## Run the frontend
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Open the Vite URL shown in the terminal (usually `http://localhost:5173`).
-
-The frontend reads `VITE_API_BASE_URL`. Copy `.env.example` to `.env` if needed.
-
-## Environment variables
-See `.env.example` in each application folder. Never commit real secrets.
-
-## Current scaffold status
-- [x] React + TypeScript + Vite starter
-- [x] Spring Boot starter
-- [x] Health endpoint
-- [x] Development CORS configuration
-- [ ] Signup/login and server-enforced roles
-- [ ] PostgreSQL entities and migrations
-- [ ] Ball simulator and sequenced persistence
-- [ ] WebSocket live fan-out and reconnect replay
-- [ ] Predictions and leaderboard
-- [ ] Realtime chat and moderation
-- [ ] Grounded AI commentary and Ask the Match
-- [ ] Deployment and contract tests
-
-## AI usage log
-Record the AI tools used, what they helped generate, and what you reviewed or changed before submission.
-
-## Important
-The security configuration in this initial scaffold is intentionally permissive for local development. It is **not production-ready**. Replace it with JWT authentication and server-side role enforcement before deploying the assessed application.
+## AI usage
+An AI assistant (Claude) reviewed the first version and wrote most of the current backend and web client.
+TODO: add what you reviewed, tested and changed.

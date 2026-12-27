@@ -47,7 +47,7 @@ export default function Scoreboard({
         </div>
         <h2 className="mt-4 text-lg font-bold">No matches found</h2>
         <p className="mt-2 text-sm text-slate-500">
-          Create a match from the backend admin tools to see it here.
+          Waiting for the match server…
         </p>
       </div>
     )

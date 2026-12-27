@@ -1,42 +1,25 @@
-# Krikbuzz Live — Architecture
+# Architecture
+    React client --REST + WebSocket--> Spring Boot --> PostgreSQL
+                                        |-- simulator (one ball every 2.5 s, loops forever)
+                                        `-- Gemini (commentary, moderation, question routing)
 
-## Initial architecture
+## Ball flow
+`GameService.bowl()` stores the ball with the next `seq` and its score snapshot, publishes it, scores a
+finished over, then queues AI commentary on a separate thread.
 
-```text
-React + TypeScript (Vite)
-        |
-        | HTTP REST + WebSocket
-        v
-Spring Boot application
-  |       |        |
-  |       |        +-- AI integration (asynchronous)
-  |       +----------- WebSocket hub
-  +------------------- REST controllers/services
-        |
-        v
-PostgreSQL
+## Reconnect
+The client connects with `since=<last seq>`. `Hub.join` replays the backlog, then, while publishing is
+blocked, sends anything newer and adds the client. Each client ignores a `seq` it has already queued.
 
-Redis (planned: pub/sub and shared rate limiting)
-Ball simulator (planned: generates the always-live `demo` match)
-```
+## Predictions
+Only the next unstarted over is open. `predict()` and `bowl()` share a lock, and a primary key stops
+double predictions.
 
-## Design approach
-Start with a modular monolith to keep the six-day build manageable. Keep authentication, matches, ball simulation, predictions, chat, AI, and WebSocket delivery in separate packages/modules. The simulator must persist each ball and assign a monotonically increasing sequence number before publishing it.
+## Grounded AI
+Gemini only classifies a question. Java computes every number from stored balls and refuses the rest.
+Commentary gets only that ball's facts; lines with numbers not in those facts are discarded.
 
-## Reconnect contract
-A client reconnects with its last received sequence number (`since`). The server must replay persisted balls with `seq > since` in ascending order, then safely transition to live events without a replay/live race or missing deliveries.
-
-## Score calculation
-Store delivery legality and extras explicitly. Overs count legal deliveries only; wides and no-balls do not increment the legal-ball count. Derive scorecard values from persisted deliveries or maintain a transactionally updated innings aggregate.
-
-## AI safety
-AI commentary is generated asynchronously from the current ball data and must never delay ball persistence or WebSocket fan-out. Ask the Match should retrieve facts from stored match data first; the model may phrase those facts but must not invent unavailable statistics.
-
-## Planned data model
-- User: id, name, email, password_hash, role
-- Match: id, status, teams, current_innings
-- Ball: id, match_id, innings, seq, over_number, ball_number, runs, extras, is_legal, wickets, created_at
-- Prediction: id, user_id, match_id, innings, over_number, bucket, points
-- ChatMessage: id, user_id, match_id, text, moderation_status, created_at
-
-Add migrations/constraints before implementing the corresponding features.
+## At 100,000 fans
+The single instance breaks first: open sockets, memory for per-client queues, and a publish loop over
+every client. Next: several instances behind a load balancer with Redis pub/sub, shared rate limits,
+a single simulator instance, and cached replay of recent balls.

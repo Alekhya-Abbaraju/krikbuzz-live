@@ -1,145 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
 import { MessageCircle, Send, Wifi, WifiOff } from 'lucide-react'
-
-type ChatMessage = {
-  id: number
-  matchId: number
-  senderId: number
-  senderEmail: string
-  content: string
-  createdAt: string
-}
+import { errorText, sendChat, type ChatMessage } from '../../services/api'
 
 type Props = {
-  matchId: number | null
-  token: string | null
+  messages: ChatMessage[]
+  connected: boolean
   role: 'ADMIN' | 'FAN' | null
+  ownName: string
 }
 
-type ServerEvent = {
-  type: string
-  message?: ChatMessage | string
-  messages?: ChatMessage[]
-}
-
-export default function FanZoneChat({ matchId, token, role }: Props) {
-  const [messages, setMessages] = useState<ChatMessage[]>([])
+export default function FanZoneChat({ messages, connected, role, ownName }: Props) {
   const [content, setContent] = useState('')
-  const [connected, setConnected] = useState(false)
-  const [authenticated, setAuthenticated] = useState(false)
   const [error, setError] = useState('')
+  const listRef = useRef<HTMLDivElement | null>(null)
 
-  const socketRef = useRef<WebSocket | null>(null)
-  const bottomRef = useRef<HTMLDivElement | null>(null)
-
+  // scroll only the chat box, not the whole page
   useEffect(() => {
-    setMessages([])
-    setConnected(false)
-    setAuthenticated(false)
-    setError('')
-
-    if (!matchId || !token || role !== 'FAN') {
-      return
-    }
-
-    const base =
-      import.meta.env.VITE_WS_BASE_URL || 'ws://localhost:8080'
-
-    const socket = new WebSocket(`${base}/ws/chat`)
-    socketRef.current = socket
-
-    socket.onopen = () => {
-      setConnected(true)
-
-      socket.send(
-        JSON.stringify({
-          type: 'AUTH',
-          token,
-          matchId,
-        }),
-      )
-    }
-
-    socket.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data) as ServerEvent
-
-        if (data.type === 'AUTHENTICATED') {
-          setAuthenticated(true)
-          setError('')
-        }
-
-        if (data.type === 'HISTORY' && Array.isArray(data.messages)) {
-          setMessages(data.messages)
-        }
-
-        if (data.type === 'MESSAGE' && data.message &&
-            typeof data.message === 'object') {
-          const incoming = data.message as ChatMessage
-
-          setMessages((previous) => {
-            if (previous.some((message) => message.id === incoming.id)) {
-              return previous
-            }
-
-            return [...previous, incoming]
-          })
-        }
-
-        if (data.type === 'ERROR') {
-          setError(
-            typeof data.message === 'string'
-              ? data.message
-              : 'Unable to process chat message',
-          )
-        }
-      } catch {
-        setError('Unable to read chat response')
-      }
-    }
-
-    socket.onerror = () => {
-      setError('Chat connection failed')
-    }
-
-    socket.onclose = () => {
-      setConnected(false)
-      setAuthenticated(false)
-    }
-
-    return () => {
-      socket.close()
-      socketRef.current = null
-    }
-  }, [matchId, token, role])
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages])
 
-  function sendMessage(event: React.FormEvent<HTMLFormElement>) {
+  async function sendMessage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-
     const trimmed = content.trim()
+    if (!trimmed) return
 
-    if (!trimmed || !authenticated || !socketRef.current) {
-      return
+    try {
+      await sendChat(trimmed)
+      setContent('')
+      setError('')
+    } catch (err) {
+      setError(errorText(err, 'Unable to send your message'))
     }
-
-    if (trimmed.length > 500) {
-      setError('Message cannot exceed 500 characters')
-      return
-    }
-
-    socketRef.current.send(
-      JSON.stringify({
-        type: 'CHAT',
-        content: trimmed,
-      }),
-    )
-
-    setContent('')
-    setError('')
   }
 
   return (
@@ -178,11 +69,7 @@ export default function FanZoneChat({ matchId, token, role }: Props) {
         </div>
       </div>
 
-      {!matchId ? (
-        <div className="p-8 text-center text-sm text-slate-500">
-          Select a match to join its fan conversation.
-        </div>
-      ) : role !== 'FAN' ? (
+      {role !== 'FAN' ? (
         <div className="p-8 text-center">
           <p className="text-sm font-bold text-slate-300">
             Sign in with a FAN account to join the chat.
@@ -190,15 +77,9 @@ export default function FanZoneChat({ matchId, token, role }: Props) {
         </div>
       ) : (
         <>
-          <div className="h-[360px] space-y-3 overflow-y-auto p-4 sm:p-6">
+          <div ref={listRef} aria-live="polite" className="h-[360px] space-y-3 overflow-y-auto p-4 sm:p-6">
 
-            {!authenticated && (
-              <p className="text-center text-xs text-slate-500">
-                Connecting to match chat...
-              </p>
-            )}
-
-            {authenticated && messages.length === 0 && (
+            {messages.length === 0 && (
               <div className="grid h-full place-items-center text-center">
                 <div>
                   <MessageCircle
@@ -216,11 +97,7 @@ export default function FanZoneChat({ matchId, token, role }: Props) {
             )}
 
             {messages.map((message) => {
-              const ownMessage =
-                message.senderEmail.toLowerCase() ===
-                (JSON.parse(
-                  localStorage.getItem('krikbuzz_user') || '{}',
-                ).email || '').toLowerCase()
+              const ownMessage = message.name === ownName
 
               return (
                 <div
@@ -241,29 +118,18 @@ export default function FanZoneChat({ matchId, token, role }: Props) {
                     >
                       {ownMessage
                         ? 'You'
-                        : message.senderEmail.split('@')[0]}
+                        : message.name}
                     </p>
 
                     <p className="break-words text-sm">
-                      {message.content}
+                      {message.text}
                     </p>
 
-                    <p
-                      className={`mt-2 text-right text-[9px] ${
-                        ownMessage ? 'text-slate-600' : 'text-slate-500'
-                      }`}
-                    >
-                      {new Date(message.createdAt).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </p>
                   </div>
                 </div>
               )
             })}
 
-            <div ref={bottomRef} />
           </div>
 
           {error && (
@@ -273,25 +139,21 @@ export default function FanZoneChat({ matchId, token, role }: Props) {
           )}
 
           <form
-            onSubmit={sendMessage}
+            onSubmit={(event) => void sendMessage(event)}
             className="flex gap-2 border-t border-white/[0.07] p-4 sm:p-5"
           >
             <input
               value={content}
               onChange={(event) => setContent(event.target.value)}
-              placeholder={
-                authenticated
-                  ? 'Share your thoughts...'
-                  : 'Connecting...'
-              }
+              placeholder="Share your thoughts..."
+              aria-label="Chat message"
               maxLength={500}
-              disabled={!authenticated}
-              className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none transition placeholder:text-slate-600 focus:border-lime-300/50 disabled:opacity-50"
+                            className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none transition placeholder:text-slate-600 focus:border-lime-300/50 disabled:opacity-50"
             />
 
             <button
               type="submit"
-              disabled={!authenticated || !content.trim()}
+              disabled={!content.trim()}
               className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-lime-300 text-slate-950 transition hover:bg-lime-200 disabled:cursor-not-allowed disabled:opacity-40"
               aria-label="Send message"
             >

@@ -1,7 +1,7 @@
 import axios from 'axios'
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080',
+  baseURL: import.meta.env.VITE_API_BASE_URL || '',
   timeout: 10000,
 })
 
@@ -66,47 +66,77 @@ export type AuthResponse = {
   tokenType: string
   email: string
   role: 'ADMIN' | 'FAN'
+  name: string
 }
 
-export async function getHealth() {
-  const response = await api.get<{ status: string }>('/api/health')
-  return response.data
+const MATCH = '/api/matches/demo'
+
+export const WS_URL =
+  import.meta.env.VITE_WS_BASE_URL ||
+  `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`
+
+export type OpenOver = { innings: number; over: number }
+export type ChatMessage = { id: number; name: string; text: string }
+
+export type LiveBall = {
+  type: 'ball'
+  seq: number
+  innings: number
+  over: number
+  ball: number
+  batter: string
+  bowler: string
+  runs: number
+  extraRuns: number
+  extraType: string | null
+  wicket: boolean
+  commentary: string
+  score: {
+    battingTeam: string
+    runs: number
+    wickets: number
+    overs: string
+    runRate: number
+    target: number | null
+  }
 }
 
-export async function getMatches() {
-  const response = await api.get<Match[]>('/api/matches')
-  return response.data
+export type MatchDetail = {
+  team1: string
+  team2: string
+  status: string
+  lastSeq: number
+  openOver: OpenOver
 }
 
-export async function getInnings(matchId: number) {
-  const response = await api.get<Innings[]>(`/api/innings/match/${matchId}`)
-  return response.data
+/** Server error text if there is one. */
+export function errorText(error: unknown, fallback: string): string {
+  if (axios.isAxiosError(error)) return error.response?.data?.message || fallback
+  return fallback
 }
 
-export async function getScoreboard(inningsId: number) {
-  const response = await api.get<Scoreboard>(`/api/scoreboard/innings/${inningsId}`)
-  return response.data
-}
-
-export async function getBalls(inningsId: number) {
-  const response = await api.get<Ball[]>(`/api/balls/innings/${inningsId}`)
-  return response.data
+export async function getMatch() {
+  return (await api.get<MatchDetail>(MATCH)).data
 }
 
 export async function authenticate(
   mode: 'login' | 'register',
   email: string,
   password: string,
+  name: string,
 ) {
-  const response = await api.post<AuthResponse>(`/api/auth/${mode}`, { email, password })
-  return response.data
+  const path = mode === 'register' ? '/api/auth/signup' : '/api/auth/login'
+  const response = await api.post<{ token: string; user: { email: string; name: string; role: 'ADMIN' | 'FAN' } }>(
+    path,
+    { email, password, name },
+  )
+  const { token, user } = response.data
+  return { accessToken: token, tokenType: 'Bearer', ...user } as AuthResponse
 }
 
-export async function submitPrediction(inningsId: number, predictedRuns: number) {
-  const response = await api.post(`/api/predictions/innings/${inningsId}`, { predictedRuns })
-  return response.data
+export async function submitPrediction(open: OpenOver, bucket: string) {
+  await api.post(`${MATCH}/predictions`, { ...open, bucket })
 }
-
 
 export interface LeaderboardEntry {
   rank: number
@@ -115,38 +145,30 @@ export interface LeaderboardEntry {
   totalPoints: number
 }
 
-export async function getPredictionLeaderboard(matchId: number) {
-  const response = await api.get<LeaderboardEntry[]>(
-    `/api/predictions/leaderboard/matches/${matchId}`
-  )
-
-  return response.data
+export async function getPredictionLeaderboard(_matchId: number): Promise<LeaderboardEntry[]> {
+  const response = await api.get<{ rank: number; name: string; points: number }[]>(`${MATCH}/leaderboard`)
+  return response.data.map((row) => ({
+    rank: row.rank,
+    fanId: row.rank,
+    fanEmail: row.name,
+    totalPoints: row.points,
+  }))
 }
 
-
-export type RecordBallRequest = {
-  batter: string
-  bowler: string
-  runs: number
-  extraRuns: number
-  extraType: 'WIDE' | 'NO_BALL' | 'BYE' | 'LEG_BYE' | null
-  wicket: boolean
-  wicketType: string | null
-  dismissedBatter: string | null
-  legalDelivery: boolean
-  commentary: string | null
+export async function getChat() {
+  return (await api.get<ChatMessage[]>(`${MATCH}/chat`)).data
 }
 
-export async function recordBall(
-  inningsId: number,
-  ball: RecordBallRequest,
-) {
-  const response = await api.post<Ball>(
-    `/api/balls/innings/${inningsId}`,
-    ball,
-  )
-  return response.data
+export async function sendChat(text: string) {
+  await api.post(`${MATCH}/chat`, { text })
 }
 
+export async function askMatch(question: string) {
+  return (await api.post<{ answer: string }>(`${MATCH}/ask`, { question })).data.answer
+}
+
+export async function bowlNextBall() {
+  await api.post(`${MATCH}/simulate`)
+}
 
 export default api
