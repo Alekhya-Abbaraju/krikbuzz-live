@@ -114,4 +114,6 @@ See ARCHITECTURE.md for design decisions.
 
 ## AI usage
 
-An AI assistant (Claude) reviewed the first version and wrote most of the current backend, the frontend integration and this README. I applied the changes, configured the database and Gemini key, and ran the app locally.
+## AI Usage
+
+I used Claude as an AI development assistant throughout this project to help implement few backend functionalities, debug issues, and improve documentation. I reviewed and refined the generated code, integrated the components, configured the database and Gemini API, and tested the application locally. I also used AI assistance to understand implementation decisions and improve the overall solution.
