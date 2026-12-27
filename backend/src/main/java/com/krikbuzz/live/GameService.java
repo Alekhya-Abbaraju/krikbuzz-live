@@ -160,44 +160,48 @@ public class GameService implements ApplicationRunner {
 
     /** Queues the ball. The template line has already gone out; the AI line replaces it later. */
     private void comment(long ballSeq, String batter, String bowler, Delivery d) {
+        // Keep the live feed independent from Gemini. If AI is configured, queue every ball.
+        if (!llm.enabled()) return;
         pending.add(new String[]{String.valueOf(ballSeq), "bowler=" + bowler + "; batter=" + batter
                 + "; runs off bat=" + d.runs() + "; extra runs=" + d.extras()
                 + "; extra type=" + d.extraType() + "; wicket=" + d.wicket()});
-        while (pending.size() > 8) pending.poll();
         if (writer == null) {
             writer = Executors.newSingleThreadScheduledExecutor();
-            writer.scheduleWithFixedDelay(this::writeCommentary, 10, 10, TimeUnit.SECONDS);
+            writer.scheduleWithFixedDelay(this::writeCommentary, 0, 1, TimeUnit.SECONDS);
         }
     }
 
-    /** One request every 10 seconds covers all queued balls, and only while someone is watching. */
+    /** Process one queued ball per request; never discard work because nobody is watching. */
     private void writeCommentary() {
+        if (!llm.enabled()) return;
+        String[] ball = pending.poll();
+        if (ball == null) return;
+        Map<String, String> factsById = Map.of(ball[0], ball[1]);
+        String data = ball[0] + "|" + ball[1];
         try {
-            Map<String, String> batch = new LinkedHashMap<>();
-            for (String[] ball; (ball = pending.poll()) != null; ) batch.put(ball[0], ball[1]);
-            if (batch.isEmpty() || (!cluster.enabled() && !hub.hasClients())) return;
-            StringBuilder data = new StringBuilder();
-            batch.forEach((id, facts) -> data.append(id).append('|').append(facts).append('\n'));
-            llm.ask("For each input line write one short cricket commentary line using only its facts. "
-                            + "Reply with one line per input as id|commentary. Do not mention scores, totals or other "
-                            + "numbers. Do not say how a batter got out or describe shots or fielders.", data.toString())
-                    .ifPresent(reply -> reply.lines().forEach(row -> save(row, batch)));
+            var reply = llm.ask("Write one short cricket commentary line for this ball using only its facts. "
+                    + "Reply in the exact format id|commentary. Do not mention scores, totals or other numbers. "
+                    + "Do not say how a batter got out or describe shots or fielders.", data);
+            boolean saved = reply.map(line -> line.lines().anyMatch(row -> save(row, factsById))).orElse(false);
+            if (!saved) pending.add(ball); // retry on transient API errors or unusable model output
         } catch (Exception e) {
-            System.out.println("Commentary failed: " + e);
+            pending.add(ball);
+            System.out.println("Commentary failed; queued ball will be retried: " + e);
         }
     }
 
-    private void save(String row, Map<String, String> batch) {
+    private boolean save(String row, Map<String, String> factsById) {
         int bar = row.indexOf('|');
-        if (bar < 0) return;
+        if (bar < 0) return false;
         String id = row.substring(0, bar).trim();
         String text = row.substring(bar + 1).trim();
-        String facts = batch.remove(id); // unknown or repeated ids are ignored
+        String facts = factsById.get(id); // unknown or repeated ids are ignored
         if (facts == null || text.isEmpty() || text.length() > 250
-                || !NUMBER.matcher(text).results().allMatch(m -> facts.contains(m.group()))) return;
+                || !NUMBER.matcher(text).results().allMatch(m -> facts.contains(m.group()))) return false;
         long ballSeq = Long.parseLong(id);
         jdbc.update("update kb_ball set commentary=? where match_id=? and seq=?", text, MATCH, ballSeq);
         hub.publish(0, Map.of("type", "commentary", "seq", ballSeq, "text", text));
+        return true;
     }
 
     public long lastSeq() {
