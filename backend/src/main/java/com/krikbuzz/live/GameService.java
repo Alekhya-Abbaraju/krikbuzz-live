@@ -18,10 +18,12 @@ import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Random;
-import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
@@ -41,11 +43,11 @@ public class GameService implements ApplicationRunner {
     private final boolean auto;
     private volatile boolean ready; // true once stored balls are loaded
     private final Cluster cluster;
-    private final ExecutorService summariser = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final ExecutorService summariser = Executors.newSingleThreadExecutor();
     private final Random random = new Random();
-    // one commentary worker; if the model is slow the oldest job is dropped and the feed never waits
-    private final ExecutorService commentator = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
-            new ArrayBlockingQueue<>(3), new ThreadPoolExecutor.DiscardOldestPolicy());
+    // AI commentary is requested in batches to stay within the model's rate limit
+    private final Queue<String[]> pending = new ConcurrentLinkedQueue<>();
+    private ScheduledExecutorService writer;
 
     private State state = State.start(1, null);
     private long seq;
@@ -156,20 +158,46 @@ public class GameService implements ApplicationRunner {
         return bowler + " to " + batter + ", " + result;
     }
 
-    /** Replaces the template line with an AI line after the ball has already gone out. */
+    /** Queues the ball. The template line has already gone out; the AI line replaces it later. */
     private void comment(long ballSeq, String batter, String bowler, Delivery d) {
-        commentator.execute(() -> {
-            String facts = "bowler=" + bowler + "; batter=" + batter + "; runs off bat=" + d.runs()
-                    + "; extra runs=" + d.extras() + "; extra type=" + d.extraType() + "; wicket=" + d.wicket();
-            llm.ask("Write one short line of cricket commentary using only these facts. "
-                            + "Do not mention scores, totals or any other number.", facts)
-                    .filter(line -> line.length() <= 250 && NUMBER.matcher(line).results()
-                            .allMatch(m -> facts.contains(m.group())))
-                    .ifPresent(line -> {
-                        jdbc.update("update kb_ball set commentary=? where match_id=? and seq=?", line, MATCH, ballSeq);
-                        hub.publish(0, Map.of("type", "commentary", "seq", ballSeq, "text", line));
-                    });
-        });
+        pending.add(new String[]{String.valueOf(ballSeq), "bowler=" + bowler + "; batter=" + batter
+                + "; runs off bat=" + d.runs() + "; extra runs=" + d.extras()
+                + "; extra type=" + d.extraType() + "; wicket=" + d.wicket()});
+        while (pending.size() > 8) pending.poll();
+        if (writer == null) {
+            writer = Executors.newSingleThreadScheduledExecutor();
+            writer.scheduleWithFixedDelay(this::writeCommentary, 10, 10, TimeUnit.SECONDS);
+        }
+    }
+
+    /** One request every 10 seconds covers all queued balls, and only while someone is watching. */
+    private void writeCommentary() {
+        try {
+            Map<String, String> batch = new LinkedHashMap<>();
+            for (String[] ball; (ball = pending.poll()) != null; ) batch.put(ball[0], ball[1]);
+            if (batch.isEmpty() || (!cluster.enabled() && !hub.hasClients())) return;
+            StringBuilder data = new StringBuilder();
+            batch.forEach((id, facts) -> data.append(id).append('|').append(facts).append('\n'));
+            llm.ask("For each input line write one short cricket commentary line using only its facts. "
+                            + "Reply with one line per input as id|commentary. Do not mention scores, totals or other "
+                            + "numbers. Do not say how a batter got out or describe shots or fielders.", data.toString())
+                    .ifPresent(reply -> reply.lines().forEach(row -> save(row, batch)));
+        } catch (Exception e) {
+            System.out.println("Commentary failed: " + e);
+        }
+    }
+
+    private void save(String row, Map<String, String> batch) {
+        int bar = row.indexOf('|');
+        if (bar < 0) return;
+        String id = row.substring(0, bar).trim();
+        String text = row.substring(bar + 1).trim();
+        String facts = batch.remove(id); // unknown or repeated ids are ignored
+        if (facts == null || text.isEmpty() || text.length() > 250
+                || !NUMBER.matcher(text).results().allMatch(m -> facts.contains(m.group()))) return;
+        long ballSeq = Long.parseLong(id);
+        jdbc.update("update kb_ball set commentary=? where match_id=? and seq=?", text, MATCH, ballSeq);
+        hub.publish(0, Map.of("type", "commentary", "seq", ballSeq, "text", text));
     }
 
     public long lastSeq() {
@@ -311,7 +339,6 @@ public class GameService implements ApplicationRunner {
                 .stream().findFirst().orElse(Map.of());
     }
 
-    /** Balls of the current match, meaning the current pair of innings. */
     public List<Map<String, Object>> currentMatchBalls() {
         int innings = currentInnings();
         int firstInnings = innings % 2 == 0 ? innings - 1 : innings;

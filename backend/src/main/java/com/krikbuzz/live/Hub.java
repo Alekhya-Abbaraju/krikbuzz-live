@@ -74,6 +74,10 @@ public class Hub {
         clients.values().forEach(c -> c.offer(seq, json));
     }
 
+    public boolean hasClients() {
+        return !clients.isEmpty();
+    }
+
     public void leave(WebSocketSession session) {
         Client client = clients.remove(session.getId());
         if (client != null) client.writer.interrupt();

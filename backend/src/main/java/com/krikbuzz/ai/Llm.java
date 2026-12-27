@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Minimal Gemini client. Returns empty on any problem so callers can fall back. */
 @Component
 public class Llm {
     private final ObjectMapper mapper;
@@ -28,24 +27,31 @@ public class Llm {
     }
 
     public Optional<String> ask(String instruction, String data) {
-        if (key.isBlank()) return Optional.empty();
+        if (key.isBlank()) {
+            System.out.println("GEMINI: no key");
+            return Optional.empty();
+        }
         try {
             String body = mapper.writeValueAsString(Map.of(
                     "systemInstruction", Map.of("parts", List.of(Map.of("text", instruction))),
                     "contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", data))))));
             HttpRequest request = HttpRequest.newBuilder(URI.create(
                             "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent"))
-                    .timeout(Duration.ofSeconds(4))
+                    .timeout(Duration.ofSeconds(8))
                     .header("Content-Type", "application/json")
                     .header("x-goog-api-key", key)
                     .POST(HttpRequest.BodyPublishers.ofString(body))
                     .build();
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200) return Optional.empty();
+            if (response.statusCode() != 200) {
+                System.out.println("GEMINI " + response.statusCode() + ": " + response.body());
+                return Optional.empty();
+            }
             String text = mapper.readTree(response.body())
                     .path("candidates").path(0).path("content").path("parts").path(0).path("text").asText("").trim();
             return text.isEmpty() ? Optional.empty() : Optional.of(text);
         } catch (Exception e) {
+            System.out.println("GEMINI failed: " + e);
             return Optional.empty();
         }
     }
