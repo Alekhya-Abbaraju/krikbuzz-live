@@ -87,7 +87,6 @@ public class GameService implements ApplicationRunner {
         }, MATCH, innings);
     }
 
-    /** Even innings chase the previous one. */
     private Integer targetFor(int innings) {
         if (innings % 2 == 1) return null;
         return jdbc.queryForObject("select coalesce(sum(runs+extras),0)+1 from kb_ball where match_id=? and innings=?",
@@ -158,9 +157,7 @@ public class GameService implements ApplicationRunner {
         return bowler + " to " + batter + ", " + result;
     }
 
-    /** Queues the ball. The template line has already gone out; the AI line replaces it later. */
     private void comment(long ballSeq, String batter, String bowler, Delivery d) {
-        // Keep the live feed independent from Gemini. If AI is configured, queue every ball.
         if (!llm.enabled()) return;
         pending.add(new String[]{String.valueOf(ballSeq), "bowler=" + bowler + "; batter=" + batter
                 + "; runs off bat=" + d.runs() + "; extra runs=" + d.extras()
@@ -171,9 +168,10 @@ public class GameService implements ApplicationRunner {
         }
     }
 
-    /** Process one queued ball per request; never discard work because nobody is watching. */
     private void writeCommentary() {
-        if (!llm.enabled()) return;
+        if (!llm.enabled() || !llm.canMakeRequest()) {
+            return;
+        }
         String[] ball = pending.poll();
         if (ball == null) return;
         Map<String, String> factsById = Map.of(ball[0], ball[1]);
