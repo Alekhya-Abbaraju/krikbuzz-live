@@ -18,8 +18,17 @@ public class Hub {
     private final ObjectMapper mapper;
     private final Map<String, Client> clients = new ConcurrentHashMap<>();
 
-    public Hub(ObjectMapper mapper) {
+    private final Cluster cluster;
+
+    public Hub(ObjectMapper mapper, Cluster cluster) {
         this.mapper = mapper;
+        this.cluster = cluster;
+        if (cluster.enabled()) {
+            cluster.subscribe(event -> {
+                int split = event.indexOf('\n');
+                deliver(Long.parseLong(event.substring(0, split)), event.substring(split + 1));
+            });
+        }
     }
 
     private static final class Client {
@@ -55,8 +64,13 @@ public class Hub {
         }
     }
 
-    public synchronized void publish(long seq, Object message) {
-        String json = json(message);
+    /** With Redis, every instance (this one too) receives the event and serves its own clients. */
+    public void publish(long seq, Object message) {
+        if (cluster.enabled()) cluster.publish(seq + "\n" + json(message));
+        else deliver(seq, json(message));
+    }
+
+    private synchronized void deliver(long seq, String json) {
         clients.values().forEach(c -> c.offer(seq, json));
     }
 

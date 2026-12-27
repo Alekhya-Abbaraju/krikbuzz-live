@@ -39,6 +39,9 @@ public class GameService implements ApplicationRunner {
     private final Hub hub;
     private final Llm llm;
     private final boolean auto;
+    private volatile boolean ready; // true once stored balls are loaded
+    private final Cluster cluster;
+    private final ExecutorService summariser = java.util.concurrent.Executors.newSingleThreadExecutor();
     private final Random random = new Random();
     // one commentary worker; if the model is slow the oldest job is dropped and the feed never waits
     private final ExecutorService commentator = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
@@ -48,7 +51,9 @@ public class GameService implements ApplicationRunner {
     private long seq;
     private int lastOver; // over of the latest ball in this innings, 0 before the first
 
-    public GameService(JdbcTemplate jdbc, Hub hub, Llm llm, @Value("${sim.enabled:true}") boolean auto) {
+    public GameService(JdbcTemplate jdbc, Hub hub, Llm llm, Cluster cluster,
+                       @Value("${sim.enabled:true}") boolean auto) {
+        this.cluster = cluster;
         this.jdbc = jdbc;
         this.hub = hub;
         this.llm = llm;
@@ -58,6 +63,17 @@ public class GameService implements ApplicationRunner {
     /** After a restart, rebuild the current innings from stored balls. */
     @Override
     public synchronized void run(ApplicationArguments args) {
+        load();
+        ready = true;
+    }
+
+    /** Another instance may have bowled, so re-read the state from the database. */
+    private void sync() {
+        if (cluster.enabled()) load();
+    }
+
+    private void load() {
+        lastOver = 0;
         seq = lastSeq();
         if (seq == 0) return;
         int innings = jdbc.queryForObject("select max(innings) from kb_ball where match_id=?", Integer.class, MATCH);
@@ -78,10 +94,17 @@ public class GameService implements ApplicationRunner {
 
     @Scheduled(fixedDelayString = "${sim.delay-ms:2500}")
     public void tick() {
-        if (auto) bowl();
+        if (auto && ready && cluster.isLeader()) bowl();
     }
 
     public synchronized Map<String, Object> bowl() {
+        return cluster.locked(() -> {
+            sync();
+            return bowlNext();
+        });
+    }
+
+    private Map<String, Object> bowlNext() {
         if (state.complete()) {
             int next = state.innings() + 1;
             state = State.start(next, targetFor(next));
@@ -109,6 +132,10 @@ public class GameService implements ApplicationRunner {
         hub.publish(seq, message);
         if ((d.legal() && after.legalBalls() % 6 == 0) || after.complete()) score(after.innings(), over);
         comment(seq, batter, bowler, d);
+        if (after.complete()) {
+            int finished = after.innings();
+            summariser.execute(() -> summarise(finished));
+        }
         return message;
     }
 
@@ -183,6 +210,11 @@ public class GameService implements ApplicationRunner {
 
     /** The only over open for predictions: the next one that has not started. */
     public synchronized Map<String, Integer> openOver() {
+        sync();
+        return nextOver();
+    }
+
+    private Map<String, Integer> nextOver() {
         if (state.complete() || lastOver >= Rules.MAX_OVERS) {
             return Map.of("innings", state.innings() + 1, "over", 1);
         }
@@ -191,10 +223,18 @@ public class GameService implements ApplicationRunner {
 
     /** synchronized with bowl(), so an over cannot start between the check and the insert. */
     public synchronized void predict(long userId, int innings, int over, String bucket) {
+        cluster.locked(() -> {
+            sync();
+            accept(userId, innings, over, bucket);
+            return null;
+        });
+    }
+
+    private void accept(long userId, int innings, int over, String bucket) {
         if (!Rules.BUCKETS.contains(bucket)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bucket must be 0-5, 6-10 or 11+");
         }
-        Map<String, Integer> open = openOver();
+        Map<String, Integer> open = nextOver();
         if (innings != open.get("innings") || over != open.get("over")) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Predictions are closed for that over");
         }
@@ -225,6 +265,52 @@ public class GameService implements ApplicationRunner {
                         "points", rs.getInt("points")), MATCH);
     }
 
+    /** End of innings: three highlights computed here; the model only writes the prose around them. */
+    private void summarise(int innings) {
+        List<Map<String, Object>> balls = messagesAfter(0).stream()
+                .filter(b -> (int) b.get("innings") == innings).toList();
+        if (balls.isEmpty()) return;
+        Map<String, Integer> batters = new java.util.TreeMap<>();
+        Map<String, Integer> bowlers = new java.util.TreeMap<>();
+        Map<Integer, Integer> overs = new java.util.TreeMap<>();
+        for (Map<String, Object> b : balls) {
+            batters.merge((String) b.get("batter"), (int) b.get("runs"), Integer::sum);
+            if ((boolean) b.get("wicket")) bowlers.merge((String) b.get("bowler"), 1, Integer::sum);
+            overs.merge((int) b.get("over"), (int) b.get("runs") + (int) b.get("extraRuns"), Integer::sum);
+        }
+        var batter = batters.entrySet().stream().max(Map.Entry.comparingByValue()).orElseThrow();
+        var over = overs.entrySet().stream().max(Map.Entry.comparingByValue()).orElseThrow();
+        String first = "Top scorer: " + batter.getKey() + " with " + batter.getValue() + " runs";
+        String second = bowlers.entrySet().stream().max(Map.Entry.comparingByValue())
+                .map(e -> "Most wickets: " + e.getKey() + " with " + e.getValue())
+                .orElse("No wickets fell in this innings");
+        String third = "Biggest over: over " + over.getKey() + " went for " + over.getValue() + " runs";
+        @SuppressWarnings("unchecked")
+        Map<String, Object> score = (Map<String, Object>) balls.get(balls.size() - 1).get("score");
+        String total = score.get("battingTeam") + " finished on " + score.get("runs") + "/" + score.get("wickets")
+                + " in " + score.get("overs") + " overs.";
+        String facts = total + " " + first + ". " + second + ". " + third + ".";
+
+        java.util.Set<String> allowed = NUMBER.matcher(facts).results()
+                .map(java.util.regex.MatchResult::group).collect(java.util.stream.Collectors.toSet());
+        String text = llm.ask("Write a two sentence cricket innings summary using only these facts. "
+                        + "Do not add any number or event that is not in them.", facts)
+                .filter(s -> s.length() <= 600 && NUMBER.matcher(s).results().allMatch(m -> allowed.contains(m.group())))
+                .orElse(total);
+        jdbc.update("insert into kb_summary(match_id,innings,summary,highlight1,highlight2,highlight3) "
+                + "values (?,?,?,?,?,?)", MATCH, innings, text, first, second, third);
+        hub.publish(0, Map.of("type", "summary", "innings", innings, "summary", text,
+                "highlights", List.of(first, second, third)));
+    }
+
+    public Map<String, Object> latestSummary() {
+        return jdbc.query("select * from kb_summary where match_id=? order by innings desc limit 1",
+                        (rs, i) -> Map.<String, Object>of("innings", rs.getInt("innings"),
+                                "summary", rs.getString("summary"), "highlights", List.of(rs.getString("highlight1"),
+                                        rs.getString("highlight2"), rs.getString("highlight3"))), MATCH)
+                .stream().findFirst().orElse(Map.of());
+    }
+
     /** Balls of the current match, meaning the current pair of innings. */
     public List<Map<String, Object>> currentMatchBalls() {
         int innings = currentInnings();
@@ -235,6 +321,7 @@ public class GameService implements ApplicationRunner {
     }
 
     public synchronized int currentInnings() {
+        sync();
         return state.innings();
     }
 }

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { WS_URL, getChat, getMatch, type ChatMessage, type LiveBall, type MatchDetail } from '../services/api'
+import { WS_URL, getChat, getMatch, getSummary, type ChatMessage, type Summary, type LiveBall, type MatchDetail } from '../services/api'
 
 /** One WebSocket for balls, commentary and chat. Reconnects from the last seq received. */
 export function useLiveMatch() {
   const [match, setMatch] = useState<MatchDetail | null>(null)
   const [balls, setBalls] = useState<LiveBall[]>([])
   const [chat, setChat] = useState<ChatMessage[]>([])
+  const [summary, setSummary] = useState<Summary | null>(null)
   const [online, setOnline] = useState(false)
   const lastSeq = useRef<number | null>(null)
 
@@ -30,6 +31,7 @@ export function useLiveMatch() {
       try {
         if (lastSeq.current === null) lastSeq.current = Math.max(0, (await getMatch()).lastSeq - 30)
         getChat().then(addChat).catch(() => {})
+        getSummary().then(setSummary).catch(() => {})
       } catch {
         if (!stopped) timer = window.setTimeout(connect, 3000)
         return
@@ -47,6 +49,8 @@ export function useLiveMatch() {
           setBalls((old) => [...old, data as LiveBall].slice(-60))
         } else if (data.type === 'commentary') {
           setBalls((old) => old.map((b) => (b.seq === data.seq ? { ...b, commentary: data.text } : b)))
+        } else if (data.type === 'summary') {
+          setSummary(data as Summary)
         } else if (data.type === 'chat') {
           addChat([data as ChatMessage])
         }
@@ -68,5 +72,5 @@ export function useLiveMatch() {
     }
   }, [])
 
-  return { match, balls, chat, online }
+  return { match, balls, chat, summary, online }
 }

@@ -3,6 +3,7 @@ package com.krikbuzz.web;
 import com.krikbuzz.ai.AskService;
 import com.krikbuzz.ai.Moderator;
 import com.krikbuzz.entity.AppUser;
+import com.krikbuzz.live.Cluster;
 import com.krikbuzz.live.GameService;
 import com.krikbuzz.live.Hub;
 import com.krikbuzz.repository.AppUserRepository;
@@ -32,10 +33,12 @@ public class MatchController {
     private final Hub hub;
     private final JdbcTemplate jdbc;
     private final AppUserRepository users;
+    private final Cluster cluster;
     private final Map<Long, Deque<Long>> sent = new ConcurrentHashMap<>();
 
     public MatchController(GameService game, AskService askService, Moderator moderator, Hub hub,
-                           JdbcTemplate jdbc, AppUserRepository users) {
+                           JdbcTemplate jdbc, AppUserRepository users, Cluster cluster) {
+        this.cluster = cluster;
         this.game = game;
         this.askService = askService;
         this.moderator = moderator;
@@ -87,6 +90,12 @@ public class MatchController {
         return game.leaderboard();
     }
 
+    @GetMapping("/matches/{id}/summary")
+    public Map<String, Object> summary(@PathVariable String id) {
+        check(id);
+        return game.latestSummary();
+    }
+
     @GetMapping("/matches/{id}/chat")
     public List<Map<String, Object>> chatHistory(@PathVariable String id) {
         check(id);
@@ -122,8 +131,14 @@ public class MatchController {
         return Map.of("answer", askService.answer(q.question()));
     }
 
-    /** Sliding window: 5 messages per 10 seconds per user (in memory, single instance). */
+    /** Sliding window: 5 messages per 10 seconds per user (in Redis when there are several instances). */
     private void limit(long userId) {
+        if (cluster.enabled()) {
+            if (!cluster.allowChat(userId)) {
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Slow down: 5 messages per 10 seconds");
+            }
+            return;
+        }
         Deque<Long> times = sent.computeIfAbsent(userId, k -> new ArrayDeque<>());
         synchronized (times) {
             long now = System.currentTimeMillis();

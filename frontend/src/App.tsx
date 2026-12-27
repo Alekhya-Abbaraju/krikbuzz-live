@@ -339,6 +339,20 @@ function App() {
           />
         </section>
 
+        {live.summary && (
+          <section aria-live="polite" className="mt-6 rounded-[26px] border border-white/[0.09] bg-[#101827]/90 p-5 sm:p-7">
+            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-lime-300">
+              Innings {live.summary.innings} summary
+            </p>
+            <p className="mt-3 text-sm leading-6 text-slate-200">{live.summary.summary}</p>
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-slate-400">
+              {live.summary.highlights.map((highlight) => (
+                <li key={highlight}>{highlight}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section id="fan-zone" className="mt-6 grid gap-4 md:grid-cols-2">
           <PredictionLeaderboard matchId={1} />
           <AskPanel signedIn={Boolean(user)} />

@@ -19,7 +19,15 @@ double predictions.
 Gemini only classifies a question. Java computes every number from stored balls and refuses the rest.
 Commentary gets only that ball's facts; lines with numbers not in those facts are discarded.
 
+## Two instances (REDIS_ENABLED=true)
+Events go through Redis pub/sub. One instance holds a lease and runs the simulator. Bowling and predictions
+share a Redis lock, and the chat limit is kept in Redis. Pub/sub does not store messages, so a client only
+recovers a lost one if it reconnects from an earlier seq.
+
+## Innings summary
+Java computes the score and three highlights. Gemini writes the prose; output with new numbers is discarded.
+
 ## At 100,000 fans
-The single instance breaks first: open sockets, memory for per-client queues, and a publish loop over
+A single instance breaks first: open sockets, memory for per-client queues, and a publish loop over
 every client. Next: several instances behind a load balancer with Redis pub/sub, shared rate limits,
 a single simulator instance, and cached replay of recent balls.

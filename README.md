@@ -18,7 +18,7 @@ Use any Docker host that stays awake, with PostgreSQL. `DB_URL` must start with 
 
 ## Choices and limits
 - A neighbouring bucket earns 3 points.
-- Single instance: rate limits and WebSocket clients are held in memory.
+- For several instances set `REDIS_ENABLED=true` and `REDIS_URL`.
 - Without a Gemini key, commentary uses templates, moderation uses a word list and Ask uses keywords.
 
 ## AI usage

@@ -155,6 +155,13 @@ export async function getPredictionLeaderboard(_matchId: number): Promise<Leader
   }))
 }
 
+export type Summary = { innings: number; summary: string; highlights: string[] }
+
+export async function getSummary() {
+  const data = (await api.get<Partial<Summary>>(`${MATCH}/summary`)).data
+  return data.summary ? (data as Summary) : null
+}
+
 export async function getChat() {
   return (await api.get<ChatMessage[]>(`${MATCH}/chat`)).data
 }
