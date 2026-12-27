@@ -3,7 +3,7 @@
 A real-time cricket match centre with ball-by-ball updates, over predictions, fan chat and AI features.
 A built-in simulator keeps a demo match running forever.
 
-**Live demo:** https://YOUR-APP.onrender.com
+**Live demo:** https://krikbuzz-live-a91d.onrender.com
 
 ## Features
 
@@ -112,8 +112,6 @@ The Dockerfile builds one image that serves the web app, API and WebSocket from 
 
 See ARCHITECTURE.md for design decisions.
 
-## AI usage
-
 ## AI Usage
 
-I used Claude as an AI development assistant throughout this project to help implement few backend functionalities, debug issues, and improve documentation. I reviewed and refined the generated code, integrated the components, configured the database and Gemini API, and tested the application locally. I also used AI assistance to understand implementation decisions and improve the overall solution.
+I used Claude as an AI development assistant throughout this project to help implement backend functionality, debug issues, and improve documentation. I reviewed and refined the generated code, integrated the components, configured the database and Gemini API, and tested the application locally. I also used AI assistance to understand implementation decisions and improve the overall solution.
