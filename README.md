@@ -104,12 +104,6 @@ Protected routes need the header Authorization: Bearer <token>.
 
 The Dockerfile builds one image that serves the web app, API and WebSocket from the same origin. It needs a PostgreSQL database and the environment variables above. Add GEMINI_API_KEY in the hosting provider's secret/environment settings to enable Gemini-powered features; do not put the key in the frontend or repository. Set ADMIN_EMAIL and ADMIN_PASSWORD there if evaluator admin access is needed.
 
-## Limitations
-
-- Gemini commentary is processed asynchronously, one ball per request. Delivery can be delayed by model latency, rate limits or provider outages; the stored template commentary remains available as a fallback.
-- If GEMINI_API_KEY is not configured or Gemini is unavailable, AI commentary and other Gemini-dependent behaviour cannot be guaranteed.
-- Redis multi-instance coordination is implemented but has not been load-tested with two live instances.
-
 See ARCHITECTURE.md for design decisions.
 
 ## AI Usage
