@@ -1,7 +1,40 @@
 # Architecture
-    React client --REST + WebSocket--> Spring Boot --> PostgreSQL
-                                        |-- simulator (one ball every 2.5 s, loops forever)
-                                        `-- Gemini (commentary, moderation, question routing)
+                  ┌─────────────────────────┐
+                  │      React Client       │
+                  │   TypeScript + Vite     │
+                  └────────────┬────────────┘
+                               │
+                     REST API + WebSocket
+                               │
+                  ┌────────────▼────────────┐
+                  │      Spring Boot        │
+                  │      Backend API        │
+                  ├─────────────────────────┤
+                  │ Authentication (JWT)    │
+                  │ Match & Score Services  │
+                  │ Prediction & Leaderboard│
+                  │ Fan Chat & AI Services  │
+                  └──────┬──────────┬───────┘
+                         │          │
+              ┌──────────▼───┐  ┌───▼──────────────┐
+              │ PostgreSQL   │  │  Gemini API      │
+              │              │  │                  │
+              │ Matches      │  │ AI Commentary    │
+              │ Ball Events  │  │ Chat Moderation  │
+              │ Predictions  │  │ Question Routing │
+              │ Chat & Stats │  │                  │
+              └──────────────┘  └──────────────────┘
+                         ▲
+                         │
+              ┌──────────┴──────────┐
+              │  Match Simulator    │
+              │  One ball / 2.5 sec │
+              │  Continuous loop    │
+              └─────────────────────┘
+
+                  Redis
+          (Pub/Sub & coordination
+             across instances)
 
 ## Ball flow
 `GameService.bowl()` stores the ball with the next `seq` and its score snapshot, publishes it, scores a
